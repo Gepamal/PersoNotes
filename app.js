@@ -1,7 +1,7 @@
 /* PersoNotes : notes locales (IndexedDB) + import Google Keep + synchro dépôt GitHub privé et/ou dossier local. */
 'use strict';
 
-const APP_VERSION = '1.2.1';
+const APP_VERSION = '1.2.2';
 const TRASH_DAYS = 30;
 const COLORS = ['default', 'red', 'orange', 'yellow', 'green', 'teal', 'blue', 'darkblue', 'purple', 'pink', 'brown', 'gray'];
 const COLOR_NAMES = { default: 'Par défaut', red: 'Corail', orange: 'Pêche', yellow: 'Sable', green: 'Menthe', teal: 'Sauge', blue: 'Brume', darkblue: 'Orage', purple: 'Crépuscule', pink: 'Fleur', brown: 'Argile', gray: 'Craie' };
@@ -918,7 +918,8 @@ class WebDavStore {
   async req(method, url, { body, headers = {}, okExtra = [] } = {}) {
     const r = await fetch(url, { method, body, cache: 'no-store', headers: { Authorization: this.auth, ...headers } });
     if (r.ok || r.status === 207 || okExtra.includes(r.status)) return r;
-    const e = new Error(r.status === 401 ? 'identifiants kDrive refusés (utilise un mot de passe d\'application)' : r.status === 403 ? 'accès refusé par kDrive (WebDAV inclus dans ton offre ?)' : r.status === 507 ? 'kDrive plein' : `kDrive ${r.status}`);
+    const why = r.status === 401 ? 'identifiants refusés : vérifie l\'e-mail et le mot de passe d\'application' : r.status === 403 ? 'accès refusé : WebDAV est-il inclus dans ton offre kDrive ?' : r.status === 404 ? 'introuvable : vérifie l\'identifiant kDrive' : r.status === 507 ? 'kDrive plein' : 'réponse inattendue';
+    const e = new Error(`kDrive ${r.status} (${method}) : ${why}`);
     e.status = r.status; throw e;
   }
   async propfind(url) {
@@ -1387,7 +1388,7 @@ function wire() {
       const rep = $('#davReport'), btn = $('#davConnect');
       rep.hidden = false; rep.className = 'report'; rep.textContent = 'Connexion à kDrive…'; btn.disabled = true;
       try { await connectDav({ id: $('#davId').value, user: $('#davUser').value, pass: $('#davPass').value, path: $('#davPath').value, url: S.davTestUrl }); }
-      catch (err) { rep.className = 'report err'; rep.textContent = 'Connexion impossible : ' + (err instanceof TypeError ? 'pas de réseau, ou kDrive a refusé la requête' : err.message); }
+      catch (err) { rep.className = 'report err'; rep.textContent = 'Connexion impossible : ' + (err instanceof TypeError ? 'requête bloquée avant d\'atteindre kDrive (réseau, identifiant kDrive erroné, ou blocage du navigateur). Détail : ' + err.message : err.message); }
       finally { btn.disabled = false; }
       return;
     }
