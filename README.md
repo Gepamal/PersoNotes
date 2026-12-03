@@ -1,66 +1,72 @@
 # PersoNotes
 
-Remplaçant perso de Google Keep : notes texte, listes à cocher, images, couleurs, libellés, épingles, archives, corbeille, recherche, thème sombre. Fonctionne hors ligne, s'installe comme une appli sur Android et sur PC, importe tes notes Keep et se synchronise entre téléphone et PC via **kDrive** (ou un dépôt GitHub privé).
+Remplaçant perso de Google Keep : notes texte, listes à cocher, images, couleurs, libellés, épingles, archives, corbeille, recherche, thème sombre. Fonctionne hors ligne, s'installe comme une appli sur Android et sur PC, importe tes notes Keep et se synchronise entre téléphone et PC via un **dépôt GitHub privé**.
+
+Appli : https://gepamal.github.io/PersoNotes/
 
 ## Comment ça marche
 
 ```
- Pixel (PersoNotes)  ─┐                      ┌─ PC (PersoNotes dans Chrome/Edge)
-                      ├── WebDAV ── kDrive ──┤
-                      │   Perso/1-Apps/PersoNotes
-                      │                      └─ appli kDrive de bureau ──> D:\SkyDrive\Perso\1-Apps\PersoNotes
+ Pixel (PersoNotes) ──┐                                ┌── PC (PersoNotes dans Chrome/Edge)
+                      ├── dépôt GitHub privé ──────────┤
+                      │   Gepamal/PersoNotes-data      └── option "Copie dans un dossier"
+                                                             └─> D:\SkyDrive\Perso\1-Apps\PersoNotes
+                                                                  (puis kDrive, MEGA, SFTP comme d'habitude)
 ```
 
-- L'appli est un site statique (HTML/CSS/JS). Pas de serveur, pas de base de données distante.
-- Chaque appareil garde ses notes dans le navigateur (IndexedDB), ce qui permet de travailler hors ligne.
-- La synchro dépose un fichier Markdown par note dans `Perso/1-Apps/PersoNotes/notes` sur ton kDrive, et les images dans `attachments`. Ton appli kDrive de bureau les redescend dans `D:\SkyDrive\Perso\1-Apps\PersoNotes`, puis MEGA et SFTP suivent comme d'habitude.
-- Quand ça synchronise : à l'ouverture de l'appli, quand tu y reviens, quelques secondes après chaque modification, et quand tu la quittes. Le bouton ⟳ force une synchro.
+- L'appli est un site statique (ce dépôt-ci, public). Pas de serveur, pas de base de données.
+- Chaque appareil garde ses notes dans le navigateur (IndexedDB) : tout marche hors ligne.
+- La synchro écrit un fichier Markdown par note dans le dépôt **privé** `PersoNotes-data` (`notes/`, images dans `attachments/`).
+- Elle se déclenche toute seule : à l'ouverture, au retour dans l'appli, quelques secondes après chaque modif, et à la fermeture. Le bouton ⟳ la force.
 
 ## Confidentialité
 
-- **GitHub Pages n'héberge que le code** de l'appli. Tes notes ne passent jamais par GitHub : elles vont directement de ton navigateur à ton kDrive, chez Infomaniak, en Suisse.
-- L'appli ne fait aucun autre appel réseau : pas de polices Google, pas de statistiques. JSZip est inclus dans `vendor/`.
-- Le mot de passe d'application kDrive est stocké dans le navigateur de chaque appareil. Utilise un **mot de passe d'application dédié** (jamais ton mot de passe principal) : tu peux le révoquer à tout moment dans ton compte Infomaniak sans rien casser d'autre.
-- Le dépôt GitHub est public parce que GitHub Pages l'exige sur un compte gratuit. Il ne contient que du code. N'y mets jamais un export `.json` de tes notes.
+- Ce dépôt-ci est public parce que GitHub Pages l'exige sur un compte gratuit, mais il ne contient **que le code**. N'y mets jamais un export `.json` de tes notes.
+- Tes notes sont dans `PersoNotes-data`, qui doit rester **privé**. L'appli te prévient si tu le connectes alors qu'il est public.
+- Le jeton est stocké dans le navigateur de chaque appareil et n'ouvre **que** ce dépôt. Crée un jeton par appareil : tu pourras en révoquer un (perte du téléphone) sans toucher à l'autre.
+- Un dépôt privé reste hébergé par GitHub (Microsoft, États-Unis) et n'est pas chiffré de bout en bout. N'y mets pas de données vraiment sensibles.
 
 ## Installation
 
-### 1. Préparer kDrive (une fois)
-1. **Identifiant kDrive** : ouvre kDrive dans un navigateur. L'adresse ressemble à `.../kdrive/app/drive/123456/...` : le nombre après `/drive/` est ton identifiant.
-2. **Mot de passe d'application** : crée-le dans le Manager Infomaniak en suivant le guide officiel https://faq.infomaniak.com/2855 (nomme-le "PersoNotes"). Copie-le tout de suite : il n'est plus affiché une fois la fenêtre fermée.
-3. Le chemin à donner à l'appli est `Perso/1-Apps/PersoNotes` (il correspond à `D:\SkyDrive\Perso\1-Apps\PersoNotes`). Si le dossier n'existe pas, l'appli le crée.
+### 1. Créer le dépôt de données (une fois, sur PC)
+github.com/new > nom **`PersoNotes-data`** > **Private** > Create repository. Ne coche rien d'autre : l'appli initialise le dépôt toute seule.
 
-### 2. Sur le Pixel
-1. Ouvre `https://gepamal.github.io/PersoNotes/` dans Chrome.
+### 2. Créer un jeton (une fois par appareil)
+Fais-le **directement sur l'appareil concerné** (le navigateur du téléphone pour le téléphone) : ça évite d'avoir à recopier une longue chaîne d'un appareil à l'autre.
+
+1. Ouvre https://github.com/settings/personal-access-tokens/new
+2. Token name : `PersoNotes Pixel` (ou `PersoNotes PC`). Expiration : la durée la plus longue proposée. À l'expiration, l'appli affichera "jeton refusé" : il suffira d'en recréer un.
+3. Repository access : **Only select repositories** > `PersoNotes-data`.
+4. Permissions > Repository permissions > **Contents : Read and write**. Laisse tout le reste tel quel.
+5. Generate token, puis copie le jeton (`github_pat_…`) : il ne sera plus affiché.
+
+### 3. Sur le Pixel
+1. Ouvre https://gepamal.github.io/PersoNotes/ dans **un seul** navigateur (Chrome conseillé) : chaque navigateur garde ses propres notes.
 2. Menu ⋮ > **Ajouter à l'écran d'accueil** > Installer.
-3. ⚙️ Réglages > Synchro téléphone ↔ PC > **kDrive** : identifiant, e-mail Infomaniak, mot de passe d'application, dossier `Perso/1-Apps/PersoNotes` > Connecter.
+3. ⚙️ > Synchro téléphone ↔ PC > onglet **GitHub privé** : dépôt `Gepamal/PersoNotes-data`, colle le jeton > Connecter.
 
-Bonus : PersoNotes apparaît dans le menu **Partager** d'Android. Partager un lien ou un texte depuis n'importe quelle appli crée une note.
+Bonus : PersoNotes apparaît dans le menu **Partager** d'Android. Partager un lien ou un texte depuis une autre appli crée une note.
 
-### 3. Importer tes notes Keep (sur un seul appareil)
-1. Sur **takeout.google.com** : "Tout désélectionner", coche seulement **Keep**, exporte en `.zip`.
-2. Dans PersoNotes : ⚙️ > **Choisir le .zip** (inutile de le décompresser). La synchro les envoie ensuite sur kDrive, et l'autre appareil les récupère.
+### 4. Importer tes notes Keep (sur un seul appareil)
+takeout.google.com > "Tout désélectionner" > coche seulement **Keep** > export `.zip`. Puis dans PersoNotes : ⚙️ > **Choisir le .zip**.
 
-Repris : titre, texte, listes cochées ou non, couleur, épingle, archive, corbeille, libellés, images, liens, dates. Tu peux relancer l'import sans créer de doublons. Non repris, parce que Keep ne les exporte pas sous une forme exploitable : rappels, dessins, audio, collaborateurs.
+Repris : titre, texte, listes, couleur, épingle, archive, corbeille, libellés, images, liens, dates. L'import peut être relancé sans créer de doublons. Non repris, parce que Keep ne les exporte pas : rappels, dessins, audio, collaborateurs.
 
-### 4. Sur le PC
-Ouvre la même adresse dans Chrome ou Edge, clique sur l'icône "Installer" de la barre d'adresse, puis connecte kDrive comme sur le téléphone. **Ne branche pas en plus le dossier `D:\...`** : l'appli kDrive de bureau s'en charge déjà.
+### 5. Sur le PC
+1. Ouvre l'appli dans **Chrome ou Edge** (Brave désactive l'accès aux dossiers, nécessaire à l'étape 3), puis l'icône "Installer" de la barre d'adresse.
+2. Connecte GitHub privé avec un jeton créé pour le PC.
+3. Optionnel : ⚙️ > Copie dans un dossier > Choisir le dossier > `D:\SkyDrive\Perso\1-Apps\PersoNotes`. L'appli y recopie un `.md` par note, et kDrive/MEGA/SFTP s'occupent du reste. Le dossier est mis à jour chaque fois que l'appli tourne sur le PC.
 
 ## Bon à savoir
+- **Conflits** : si une note a été modifiée sur les deux appareils entre deux synchros, la plus récente gagne et l'autre est conservée en copie "(conflit)".
+- **Garde-fou** : si plus de la moitié des notes disparaissent d'un coup, l'appli demande confirmation avant de supprimer quoi que ce soit.
+- **Corbeille** vidée automatiquement après 30 jours. **Sauvegarde ponctuelle** : ⚙️ > Exporter (.json).
+- Pas de rappels/notifications ni de partage, texte brut (les liens sont cliquables).
+- **Mises à jour** : rouvrir l'appli suffit. La version est indiquée en bas des Réglages.
 
-- **Modifier un .md à la main** dans `D:\SkyDrive\Perso\1-Apps\PersoNotes\notes` fonctionne : la modif remonte à la synchro suivante. Un `.md` ajouté à la main devient une note. Ne touche pas à la ligne `id:` en tête de fichier.
-- **Conflits** : si une même note a été modifiée sur les deux appareils entre deux synchros, la version la plus récente gagne et l'autre est conservée en copie "(conflit)". Rien n'est perdu.
-- **Garde-fou** : si plus de la moitié des notes disparaissent d'un coup du dossier kDrive, l'appli demande confirmation avant de supprimer quoi que ce soit.
-- **Corbeille** : vidée automatiquement après 30 jours.
-- **Sauvegarde ponctuelle** : ⚙️ > Exporter (.json) produit un fichier unique avec tout le contenu.
-- Pas de rappels/notifications, pas de partage, texte brut (les liens sont cliquables).
-
-## Alternatives de synchro (déjà dans l'appli)
-- **GitHub privé** : un dépôt privé + un jeton "fine-grained" limité à ce dépôt (Contents : Read and write).
-- **Dossier local** (PC, Chrome/Edge) : pour un dossier qui n'est pas déjà synchronisé par kDrive.
-
-## Mettre à jour l'appli
-Remplace les fichiers dans le dépôt. Chaque appareil récupère la nouvelle version au lancement suivant (relance l'appli deux fois si besoin).
+## Autres modes de synchro (déjà dans l'appli)
+- **kDrive (WebDAV)** : nécessite une offre kDrive qui inclut WebDAV. Ce n'est pas le cas de my kSuite / my kSuite+ ni de kSuite Free / Standard.
+- **Dossier seul** (PC, Chrome/Edge) : sans relais en ligne, donc sans téléphone.
 
 ## Raccourcis (PC)
 `c` nouvelle note, `l` nouvelle liste, `/` rechercher, `Échap` fermer, `Ctrl+S` synchroniser, `Ctrl+V` colle une image dans la note ouverte. Dans une liste : `Entrée` ajoute un élément, `Retour arrière` sur un élément vide le supprime, la poignée ⠿ réordonne.

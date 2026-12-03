@@ -1,7 +1,7 @@
 /* PersoNotes : notes locales (IndexedDB) + import Google Keep + synchro dépôt GitHub privé et/ou dossier local. */
 'use strict';
 
-const APP_VERSION = '1.2.4';
+const APP_VERSION = '1.3.0';
 const TRASH_DAYS = 30;
 const COLORS = ['default', 'red', 'orange', 'yellow', 'green', 'teal', 'blue', 'darkblue', 'purple', 'pink', 'brown', 'gray'];
 const COLOR_NAMES = { default: 'Par défaut', red: 'Corail', orange: 'Pêche', yellow: 'Sable', green: 'Menthe', teal: 'Sauge', blue: 'Brume', darkblue: 'Orage', purple: 'Crépuscule', pink: 'Fleur', brown: 'Argile', gray: 'Craie' };
@@ -1296,10 +1296,10 @@ function renderSettings() {
     gi.innerHTML = `Connecté au dépôt GitHub <b>${esc(S.gh.repo)}</b>. Dernière synchro : ${ago(S.sync.last)}${errTxt}`;
     gb.innerHTML = '<div class="row"><button class="btn primary" id="ghSyncBtn">Synchroniser maintenant</button><button class="btn ghost danger" id="ghOff">Déconnecter</button></div>';
   } else {
-    const mode = S.relayTab || 'dav';
+    const mode = S.relayTab || 'gh';
     gi.innerHTML = 'Le téléphone et le PC se retrouvent dans un dossier en ligne. À configurer une fois sur chaque appareil.';
-    gb.innerHTML = `<div class="seg" id="relaySeg" style="margin-bottom:10px"><button data-relay="dav" class="${mode === 'dav' ? 'on' : ''}">kDrive</button><button data-relay="gh" class="${mode === 'gh' ? 'on' : ''}">GitHub privé</button></div>` + (mode === 'dav' ? `
-      <form id="davForm" class="stack">
+    gb.innerHTML = `<div class="seg" id="relaySeg" style="margin-bottom:10px"><button data-relay="gh" class="${mode === 'gh' ? 'on' : ''}">GitHub privé</button><button data-relay="dav" class="${mode === 'dav' ? 'on' : ''}">kDrive</button></div>` + (mode === 'dav' ? `
+      <form id="davForm" class="stack"><p class="muted small" style="margin:0;color:#c03b3b">Nécessite une offre kDrive avec WebDAV : indisponible avec my kSuite / my kSuite+ et kSuite Free / Standard.</p>
         <input class="input" id="davId" inputmode="numeric" placeholder="Identifiant kDrive (ex. 123456)" autocomplete="off">
         <input class="input" id="davUser" type="email" placeholder="E-mail Infomaniak" autocomplete="username">
         <input class="input" id="davPass" type="password" placeholder="Mot de passe d'application" autocomplete="current-password">
@@ -1307,7 +1307,7 @@ function renderSettings() {
         <p class="muted small" style="margin:0">L'identifiant est le nombre après <code>/drive/</code> dans l'adresse de kDrive web. Le mot de passe d'application se crée dans le Manager Infomaniak (<a href="https://faq.infomaniak.com/2855" target="_blank" rel="noopener">guide</a>) : n'utilise pas ton mot de passe principal.</p>
         <div class="row"><button class="btn primary" id="davConnect">Connecter</button></div>
         <div class="report" id="davReport" hidden></div></form>` : `
-      <form id="ghForm" class="stack"><input class="input" id="ghRepo" placeholder="pseudo/depot, ex. Gepamal/PersoNotes-data" autocomplete="off" autocapitalize="off" spellcheck="false" value="Gepamal/PersoNotes-data">
+      <form id="ghForm" class="stack"><p class="muted small" style="margin:0">Un dépôt GitHub <b>privé</b> (ex. Gepamal/PersoNotes-data) et un jeton "fine-grained" limité à ce dépôt, avec le droit Contents : Read and write.</p><input class="input" id="ghRepo" placeholder="pseudo/depot, ex. Gepamal/PersoNotes-data" autocomplete="off" autocapitalize="off" spellcheck="false" value="Gepamal/PersoNotes-data">
         <input class="input" id="ghToken" type="password" placeholder="Jeton (github_pat_…)" autocomplete="off">
         <div class="row"><button class="btn primary" id="ghConnect">Connecter</button><a class="btn ghost" href="https://github.com/settings/personal-access-tokens/new" target="_blank" rel="noopener">Créer un jeton</a></div>
         <div class="report" id="ghReport" hidden></div></form>`);
