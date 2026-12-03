@@ -1,7 +1,7 @@
 /* PersoNotes : notes locales (IndexedDB) + import Google Keep + synchro dépôt GitHub privé et/ou dossier local. */
 'use strict';
 
-const APP_VERSION = '1.2.3';
+const APP_VERSION = '1.2.4';
 const TRASH_DAYS = 30;
 const COLORS = ['default', 'red', 'orange', 'yellow', 'green', 'teal', 'blue', 'darkblue', 'purple', 'pink', 'brown', 'gray'];
 const COLOR_NAMES = { default: 'Par défaut', red: 'Corail', orange: 'Pêche', yellow: 'Sable', green: 'Menthe', teal: 'Sauge', blue: 'Brume', darkblue: 'Orage', purple: 'Crépuscule', pink: 'Fleur', brown: 'Argile', gray: 'Craie' };
@@ -990,8 +990,17 @@ async function connectDav(f) {
   if (!path) throw new Error('indique le dossier kDrive à utiliser');
   const cfg = { url: f.url || `https://${id}.connect.kdrive.infomaniak.com`, id, user, pass, path };
   const st = new WebDavStore(cfg);
-  const r = await st.req('PROPFIND', cfg.url.replace(/\/+$/, '') + '/', { headers: { Depth: '0' } }); // test des identifiants
-  void r;
+  const rootUrl = cfg.url.replace(/\/+$/, '') + '/';
+  try { await st.req('PROPFIND', rootUrl, { headers: { Depth: '0' } }); } // test des identifiants
+  catch (e) {
+    if (!(e instanceof TypeError)) throw e;
+    // Diagnostic : même requête avec de faux identifiants
+    let probe = null;
+    try { probe = (await fetch(rootUrl, { method: 'PROPFIND', cache: 'no-store', headers: { Depth: '0', Authorization: 'Basic ' + btoa('diag:diag') } })).status; } catch { }
+    throw new Error(probe
+      ? `DIAG-B : kDrive répond aux identifiants faux (code ${probe}) mais le navigateur bloque la réponse quand les identifiants sont bons. C'est une limite de kDrive (CORS), pas une erreur de ta part.`
+      : `DIAG-A : impossible de joindre ${new URL(rootUrl).host}. Vérifie l'identifiant kDrive (le nombre après /drive/ dans l'adresse de kDrive web) et ta connexion. Si l'identifiant est bon, essaie avec Chrome au lieu de Brave.`);
+  }
   S.dav = cfg; S.gh = null;
   await saveMeta('dav', cfg); await DB.del('meta', 'gh');
   renderSettings(); renderSyncStatus();
