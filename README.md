@@ -7,13 +7,13 @@ Remplaçant perso de Google Keep : notes texte, listes à cocher, images, couleu
 ```
  Pixel (PersoNotes)  ─┐                      ┌─ PC (PersoNotes dans Chrome/Edge)
                       ├── WebDAV ── kDrive ──┤
-                      │        Perso/PersoNotes
-                      │                      └─ appli kDrive de bureau ──> D:\SkyDrive\Perso\PersoNotes
+                      │   Perso/1-Apps/PersoNotes
+                      │                      └─ appli kDrive de bureau ──> D:\SkyDrive\Perso\1-Apps\PersoNotes
 ```
 
 - L'appli est un site statique (HTML/CSS/JS). Pas de serveur, pas de base de données distante.
 - Chaque appareil garde ses notes dans le navigateur (IndexedDB), ce qui permet de travailler hors ligne.
-- La synchro dépose un fichier Markdown par note dans `Perso/PersoNotes/notes` sur ton kDrive, et les images dans `attachments`. Ton appli kDrive de bureau les redescend dans `D:\SkyDrive\Perso\PersoNotes`, puis MEGA et SFTP suivent comme d'habitude.
+- La synchro dépose un fichier Markdown par note dans `Perso/1-Apps/PersoNotes/notes` sur ton kDrive, et les images dans `attachments`. Ton appli kDrive de bureau les redescend dans `D:\SkyDrive\Perso\1-Apps\PersoNotes`, puis MEGA et SFTP suivent comme d'habitude.
 - Quand ça synchronise : à l'ouverture de l'appli, quand tu y reviens, quelques secondes après chaque modification, et quand tu la quittes. Le bouton ⟳ force une synchro.
 
 ## Confidentialité
@@ -28,12 +28,12 @@ Remplaçant perso de Google Keep : notes texte, listes à cocher, images, couleu
 ### 1. Préparer kDrive (une fois)
 1. **Identifiant kDrive** : ouvre kDrive dans un navigateur. L'adresse ressemble à `.../kdrive/app/drive/123456/...` : le nombre après `/drive/` est ton identifiant.
 2. **Mot de passe d'application** : crée-le dans le Manager Infomaniak en suivant le guide officiel https://faq.infomaniak.com/2855 (nomme-le "PersoNotes"). Copie-le tout de suite : il n'est plus affiché une fois la fenêtre fermée.
-3. Vérifie le chemin dans kDrive web : si `D:\SkyDrive\Perso` correspond au dossier `Perso` à la racine de kDrive, le chemin à donner à l'appli est `Perso/PersoNotes`. L'appli crée le dossier `PersoNotes` elle-même.
+3. Le chemin à donner à l'appli est `Perso/1-Apps/PersoNotes` (il correspond à `D:\SkyDrive\Perso\1-Apps\PersoNotes`). Si le dossier n'existe pas, l'appli le crée.
 
 ### 2. Sur le Pixel
 1. Ouvre `https://gepamal.github.io/PersoNotes/` dans Chrome.
 2. Menu ⋮ > **Ajouter à l'écran d'accueil** > Installer.
-3. ⚙️ Réglages > Synchro téléphone ↔ PC > **kDrive** : identifiant, e-mail Infomaniak, mot de passe d'application, dossier `Perso/PersoNotes` > Connecter.
+3. ⚙️ Réglages > Synchro téléphone ↔ PC > **kDrive** : identifiant, e-mail Infomaniak, mot de passe d'application, dossier `Perso/1-Apps/PersoNotes` > Connecter.
 
 Bonus : PersoNotes apparaît dans le menu **Partager** d'Android. Partager un lien ou un texte depuis n'importe quelle appli crée une note.
 
@@ -48,7 +48,7 @@ Ouvre la même adresse dans Chrome ou Edge, clique sur l'icône "Installer" de l
 
 ## Bon à savoir
 
-- **Modifier un .md à la main** dans `D:\SkyDrive\Perso\PersoNotes\notes` fonctionne : la modif remonte à la synchro suivante. Un `.md` ajouté à la main devient une note. Ne touche pas à la ligne `id:` en tête de fichier.
+- **Modifier un .md à la main** dans `D:\SkyDrive\Perso\1-Apps\PersoNotes\notes` fonctionne : la modif remonte à la synchro suivante. Un `.md` ajouté à la main devient une note. Ne touche pas à la ligne `id:` en tête de fichier.
 - **Conflits** : si une même note a été modifiée sur les deux appareils entre deux synchros, la version la plus récente gagne et l'autre est conservée en copie "(conflit)". Rien n'est perdu.
 - **Garde-fou** : si plus de la moitié des notes disparaissent d'un coup du dossier kDrive, l'appli demande confirmation avant de supprimer quoi que ce soit.
 - **Corbeille** : vidée automatiquement après 30 jours.

@@ -1,7 +1,7 @@
 /* PersoNotes : notes locales (IndexedDB) + import Google Keep + synchro dépôt GitHub privé et/ou dossier local. */
 'use strict';
 
-const APP_VERSION = '1.2.0';
+const APP_VERSION = '1.2.1';
 const TRASH_DAYS = 30;
 const COLORS = ['default', 'red', 'orange', 'yellow', 'green', 'teal', 'blue', 'darkblue', 'purple', 'pink', 'brown', 'gray'];
 const COLOR_NAMES = { default: 'Par défaut', red: 'Corail', orange: 'Pêche', yellow: 'Sable', green: 'Menthe', teal: 'Sauge', blue: 'Brume', darkblue: 'Orage', purple: 'Crépuscule', pink: 'Fleur', brown: 'Argile', gray: 'Craie' };
@@ -1293,7 +1293,7 @@ function renderSettings() {
         <input class="input" id="davId" inputmode="numeric" placeholder="Identifiant kDrive (ex. 123456)" autocomplete="off">
         <input class="input" id="davUser" type="email" placeholder="E-mail Infomaniak" autocomplete="username">
         <input class="input" id="davPass" type="password" placeholder="Mot de passe d'application" autocomplete="current-password">
-        <input class="input" id="davPath" placeholder="Dossier kDrive, ex. Perso/PersoNotes" value="Perso/PersoNotes" autocomplete="off" autocapitalize="off">
+        <input class="input" id="davPath" placeholder="Dossier kDrive, ex. Perso/1-Apps/PersoNotes" value="Perso/1-Apps/PersoNotes" autocomplete="off" autocapitalize="off">
         <p class="muted small" style="margin:0">L'identifiant est le nombre après <code>/drive/</code> dans l'adresse de kDrive web. Le mot de passe d'application se crée dans le Manager Infomaniak (<a href="https://faq.infomaniak.com/2855" target="_blank" rel="noopener">guide</a>) : n'utilise pas ton mot de passe principal.</p>
         <div class="row"><button class="btn primary" id="davConnect">Connecter</button></div>
         <div class="report" id="davReport" hidden></div></form>` : `
