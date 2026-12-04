@@ -1,7 +1,7 @@
 /* PersoNotes : notes locales (IndexedDB) + import Google Keep + synchro dépôt GitHub privé et/ou dossier local. */
 'use strict';
 
-const APP_VERSION = '1.3.0';
+const APP_VERSION = '1.4.0';
 const TRASH_DAYS = 30;
 const COLORS = ['default', 'red', 'orange', 'yellow', 'green', 'teal', 'blue', 'darkblue', 'purple', 'pink', 'brown', 'gray'];
 const COLOR_NAMES = { default: 'Par défaut', red: 'Corail', orange: 'Pêche', yellow: 'Sable', green: 'Menthe', teal: 'Sauge', blue: 'Brume', darkblue: 'Orage', purple: 'Crépuscule', pink: 'Fleur', brown: 'Argile', gray: 'Craie' };
@@ -85,6 +85,7 @@ const S = {
   dir: null,
   dirOk: false,
   gh: null,
+  crypto: null,
   dav: null,
   sync: { last: 0, state: 'off', running: false, again: false, msg: '' },
   editing: null,
@@ -803,7 +804,8 @@ class FolderStore {
   async list() {
     const out = [];
     for await (const [name, h] of this.notes.entries()) {
-      if (h.kind !== 'file' || !/\.(md|txt)$/i.test(name)) continue;
+      if (h.kind !== 'file' || !/\.(md|txt|pne)$/i.test(name)) continue;
+      if (/\.pne$/.test(name) && !this.allowPne) throw new Error('ce dossier contient une copie chiffrée : coche "Chiffrer cette copie" dans les Réglages, ou choisis un autre dossier');
       const f = await h.getFile();
       out.push({ name, text: await f.text(), lastModified: f.lastModified });
     }
@@ -815,6 +817,7 @@ class FolderStore {
   async hasAtt(name) { try { await this.att.getFileHandle(name); return true; } catch { return false; } }
   putAtt(name, blob) { return this._w(this.att, name, blob); }
   async getAtt(name) { try { return await (await this.att.getFileHandle(name)).getFile(); } catch { return null; } }
+  async removeAtt(name) { try { await this.att.removeEntry(name); } catch { } }
   async hasRoot(name) { try { await this.root.getFileHandle(name); return true; } catch { return false; } }
   writeRoot(name, text) { return this._w(this.root, name, text); }
   async commit() { }
@@ -870,7 +873,7 @@ class GitHubStore {
     return (this.cache[sha] = utf8.decode(b64ToBytes(b.content)));
   }
   async list() {
-    const entries = [...this.paths].filter(([p]) => /^notes\/[^/]+\.(md|txt)$/i.test(p));
+    const entries = [...this.paths].filter(([p]) => /^notes\/[^/]+\.(md|txt|pne)$/i.test(p));
     const out = [];
     let i = 0;
     const worker = async () => { while (i < entries.length) { const [p, sha] = entries[i++]; out.push({ name: p.slice(6), text: await this.blobText(sha), lastModified: 0 }); } };
@@ -880,9 +883,10 @@ class GitHubStore {
     await DB.put('meta', this.cache, 'ghcache');
     return out;
   }
-  write(name, text) { this.pending.push({ path: 'notes/' + name, mode: '100644', type: 'blob', content: text }); }
-  remove(name) { if (this.paths.has('notes/' + name)) this.pending.push({ path: 'notes/' + name, mode: '100644', type: 'blob', sha: null }); }
+  write(name, text) { const p = 'notes/' + name; this.pending = this.pending.filter(e => e.path !== p); this.pending.push({ path: p, mode: '100644', type: 'blob', content: text }); this.paths.set(p, 'pending'); }
+  remove(name) { const p = 'notes/' + name; this.pending = this.pending.filter(e => e.path !== p); if (this.paths.has(p)) { this.pending.push({ path: p, mode: '100644', type: 'blob', sha: null }); this.paths.delete(p); } }
   async hasAtt(name) { return this.paths.has('attachments/' + name); }
+  removeAtt(name) { const p = 'attachments/' + name; if (this.paths.has(p)) { this.pending.push({ path: p, mode: '100644', type: 'blob', sha: null }); this.paths.delete(p); } }
   async putAtt(name, blob) {
     const b = await this.req(`${this.base}/git/blobs`, { method: 'POST', body: JSON.stringify({ content: await bytesToB64(blob), encoding: 'base64' }) });
     this.pending.push({ path: 'attachments/' + name, mode: '100644', type: 'blob', sha: b.sha });
@@ -1013,6 +1017,138 @@ async function disconnectDav() {
   renderSettings(); renderSyncStatus();
 }
 
+/* ---------- Chiffrement de bout en bout ----------
+   Phrase de passe -> PBKDF2-SHA256 (600 000 itérations, sel aléatoire stocké dans le dépôt) -> clé AES-256-GCM.
+   La clé est créée "non exportable" et rangée dans IndexedDB : l'appli peut s'en servir, pas la recopier.
+   Chaque fichier : "PNE1:" + base64(IV aléatoire de 12 octets + texte chiffré + étiquette d'intégrité). */
+const te = new TextEncoder();
+const b64e = bytes => { let s = ''; for (let i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000)); return btoa(s); };
+const Crypto = {
+  ITER: 600000,
+  async derive(pass, saltB64, iter) {
+    const base = await crypto.subtle.importKey('raw', te.encode(pass.normalize('NFC')), 'PBKDF2', false, ['deriveKey']);
+    return crypto.subtle.deriveKey({ name: 'PBKDF2', hash: 'SHA-256', salt: b64ToBytes(saltB64), iterations: iter }, base, { name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']);
+  },
+  async enc(key, bytes) {
+    const iv = crypto.getRandomValues(new Uint8Array(12));
+    const ct = new Uint8Array(await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, key, bytes));
+    const out = new Uint8Array(12 + ct.length); out.set(iv); out.set(ct, 12); return out;
+  },
+  async dec(key, bytes) { return new Uint8Array(await crypto.subtle.decrypt({ name: 'AES-GCM', iv: bytes.subarray(0, 12) }, key, bytes.subarray(12))); },
+  async encText(key, s) { return 'PNE1:' + b64e(await this.enc(key, te.encode(s))); },
+  async decText(key, s) { s = s.trim(); if (!s.startsWith('PNE1:')) throw new Error('format inconnu'); return utf8.decode(await this.dec(key, b64ToBytes(s.slice(5)))); },
+  async create(pass) {
+    const salt = b64e(crypto.getRandomValues(new Uint8Array(16)));
+    const key = await this.derive(pass, salt, this.ITER);
+    return { key, params: { v: 1, kdf: 'PBKDF2-SHA256', iter: this.ITER, cipher: 'AES-256-GCM', salt, check: await this.encText(key, 'personotes-ok') } };
+  },
+  async unlock(pass, params) {
+    const key = await this.derive(pass, params.salt, params.iter);
+    let ok = false; try { ok = (await this.decText(key, params.check)) === 'personotes-ok'; } catch { }
+    if (!ok) throw new Error('phrase de passe incorrecte');
+    return key;
+  },
+  strength(p) { // estimation grossière de l'entropie en bits
+    if (!p) return { bits: 0, label: '' };
+    const words = p.trim().split(/[\s\-_.,;:+]+/).filter(w => w.length >= 3);
+    let pool = 0;
+    if (/[a-z]/.test(p)) pool += 26; if (/[A-Z]/.test(p)) pool += 26; if (/\d/.test(p)) pool += 10; if (/[^a-zA-Z0-9]/.test(p)) pool += 20;
+    const charBits = p.length * Math.log2(Math.max(pool, 2)) * 0.6; // les humains ne tirent pas au hasard
+    const wordBits = words.length >= 3 ? words.length * 11 : 0;
+    const bits = Math.round(Math.max(charBits, wordBits));
+    return { bits, label: bits < 45 ? 'faible' : bits < 60 ? 'correcte' : 'forte' };
+  },
+};
+
+/* Enveloppe chiffrante autour d'un stockage (dépôt GitHub ou dossier) : même interface, tout ce qui sort est chiffré.
+   Noms anonymisés : notes/n<hash>.pne, attachments/a<hash>.pne. Libellés et suppressions scellés dans personotes.json. */
+class EncryptedStore {
+  constructor(inner, ring) {
+    this.inner = inner; inner.allowPne = true;
+    this.kind = inner.kind; this.label = inner.label + ' (chiffré)';
+    this.ring = ring; this.keys = [ring.key, ...(ring.oldKey ? [ring.oldKey] : [])];
+    this.written = new Set(); this.present = new Set(); this.legacy = []; this.gone = new Set();
+    this.rotating = !!ring.oldKey;
+  }
+  noteFile(id) { return 'n' + hash('note:' + id) + '.pne'; }
+  attFile(name) { return 'a' + hash('att:' + name) + '.pne'; }
+  idOf(name) { return (name.match(/ -- ([a-z0-9]+)\.md$/i) || [])[1]; }
+  async decText(s) { for (const k of this.keys) { try { return await Crypto.decText(k, s); } catch { } } throw new Error('un fichier chiffré est illisible avec ta phrase de passe : synchro arrêtée par sécurité'); }
+  async decBytes(b) { for (const k of this.keys) { try { return await Crypto.dec(k, b); } catch { } } throw new Error('une image chiffrée est illisible avec ta phrase de passe : synchro arrêtée par sécurité'); }
+  async open() {
+    const meta = await this.inner.open();
+    const okSalts = [this.ring.params.salt, this.ring.oldSalt].filter(Boolean);
+    if (meta?.crypto && !okSalts.includes(meta.crypto.salt)) throw new Error('la phrase de passe a été changée sur un autre appareil : dans les Réglages, déconnecte la synchro puis reconnecte-toi avec la nouvelle phrase');
+    this.forceMeta = !meta?.crypto || meta.crypto.salt !== this.ring.params.salt;
+    if (!meta) return null;
+    const out = { ...meta };
+    if (meta.sealed) { const s = JSON.parse(await this.decText(meta.sealed)); out.tombstones = s.tombstones || {}; out.labels = s.labels || []; }
+    return out;
+  }
+  async list() {
+    const out = [];
+    for (const f of await this.inner.list()) {
+      if (/\.pne$/.test(f.name)) {
+        const text = await this.decText(f.text);
+        const { note } = MD.parse(text, 'note.md', f.lastModified || Date.now());
+        this.present.add(f.name);
+        out.push({ name: MD.fname(note), text, lastModified: f.lastModified, innerName: f.name });
+      } else this.legacy.push(f); // ancien fichier en clair : migré au commit
+    }
+    for (const f of this.legacy) {
+      const id = MD.parse(f.text, f.name, f.lastModified || Date.now()).note.id;
+      if (!this.present.has(this.noteFile(id))) out.push(f);
+    }
+    return out;
+  }
+  async write(name, text) {
+    const id = this.idOf(name); const file = this.noteFile(id);
+    await this.inner.write(file, await Crypto.encText(this.ring.key, text));
+    this.written.add(file); this.present.add(file);
+  }
+  async remove(name) {
+    const id = this.idOf(name);
+    if (id) { const file = this.noteFile(id); if (!this.written.has(file)) { await this.inner.remove(file); this.present.delete(file); } }
+    if (this.legacy.some(l => l.name === name) && !this.gone.has(name)) { this.gone.add(name); await this.inner.remove(name); }
+  }
+  async hasAtt(name) { return !this.rotating && this.inner.hasAtt(this.attFile(name)); }
+  async putAtt(name, blob) {
+    const bytes = await Crypto.enc(this.ring.key, new Uint8Array(await blob.arrayBuffer()));
+    await this.inner.putAtt(this.attFile(name), new Blob([bytes], { type: 'application/octet-stream' }));
+  }
+  async getAtt(name) {
+    const b = await this.inner.getAtt(this.attFile(name));
+    if (!b) return null;
+    const ext = (name.split('.').pop() || 'jpg').toLowerCase();
+    return new Blob([await this.decBytes(new Uint8Array(await b.arrayBuffer()))], { type: 'image/' + (ext === 'jpg' ? 'jpeg' : ext) });
+  }
+  hasRoot(name) { return this.inner.hasRoot(name); }
+  async writeRoot(name, text) {
+    if (name !== 'personotes.json') return this.inner.writeRoot(name, text);
+    const m = JSON.parse(text);
+    const sealed = await Crypto.encText(this.ring.key, JSON.stringify({ tombstones: m.tombstones || {}, labels: m.labels || [] }));
+    this.metaWritten = true;
+    return this.inner.writeRoot(name, JSON.stringify({ app: m.app, version: m.version, folderId: m.folderId, crypto: this.ring.params, sealed, updated: m.updated }, null, 2));
+  }
+  async commit(message) {
+    // Migration : chaque ancien fichier en clair est remplacé par sa version chiffrée, puis supprimé
+    for (const f of this.legacy) {
+      const { note, hadId } = MD.parse(f.text, f.name, f.lastModified || Date.now());
+      if (hadId && !this.present.has(this.noteFile(note.id))) await this.write(MD.fname(note), MD.serialize(note));
+      if (!this.gone.has(f.name)) { this.gone.add(f.name); await this.inner.remove(f.name); }
+      for (const img of note.images) { // images : version chiffrée créée, ancienne version en clair supprimée
+        if (!(await this.inner.hasAtt(this.attFile(img)))) {
+          const rec = await DB.get('files', img);
+          const blob = rec ? rec.blob : await this.inner.getAtt(img);
+          if (blob) await this.putAtt(img, blob);
+        }
+        if (await this.inner.hasAtt(img)) await this.inner.removeAtt(img);
+      }
+    }
+    return this.inner.commit(message);
+  }
+}
+
 /* ---------- Connexion des cibles ---------- */
 async function connectFolder() {
   if (!FS_OK) { alert('Ce navigateur ne permet pas d\'écrire dans un dossier. Utilise Chrome ou Edge sur ordinateur.'); return; }
@@ -1030,23 +1166,45 @@ async function disconnectFolder() {
   await DB.del('meta', 'dir');
   renderSettings(); renderSyncStatus();
 }
-async function connectGitHub(repo, token) {
+async function connectGitHub(repo, token, pass = '', pass2 = '') {
   repo = repo.trim().replace(/^https?:\/\/github\.com\//, '').replace(/\.git$/, '').replace(/\/$/, '');
   token = token.trim();
   if (!/^[\w.-]+\/[\w.-]+$/.test(repo)) throw new Error('écris le dépôt sous la forme pseudo/nom, par exemple Gepamal/PersoNotes-data');
   if (!token) throw new Error('colle ton jeton GitHub');
-  const st = new GitHubStore({ repo, token, api: S.gh?.api });
+  if (!pass) throw new Error('indique ta phrase de passe');
+  const st = new GitHubStore({ repo, token, api: S.gh?.api || S.ghTestApi });
   const info = await st.check();
-  if (!info.private && !confirm(`Attention : le dépôt ${repo} est PUBLIC. Tes notes seraient lisibles par tout le monde. Continuer quand même ?`)) return false;
-  S.gh = { repo, token, api: S.gh?.api }; S.dav = null;
-  await saveMeta('gh', S.gh); await DB.del('meta', 'dav');
+  if (!info.private && !confirm(`Attention : le dépôt ${repo} est PUBLIC. Même chiffrées, tes notes y seraient téléchargeables par tout le monde. Continuer quand même ?`)) return false;
+  const meta = await st.open();
+  let cr;
+  if (meta?.crypto) cr = { key: await Crypto.unlock(pass, meta.crypto), params: meta.crypto }; // dépôt déjà chiffré : on vérifie la phrase
+  else {
+    if (pass.length < 12) throw new Error('phrase de passe trop courte (12 caractères minimum ; idéalement 5 ou 6 mots au hasard)');
+    if (pass !== pass2) throw new Error('les deux phrases de passe ne sont pas identiques');
+    cr = await Crypto.create(pass);
+  }
+  S.crypto = cr; await saveMeta('crypto', cr);
+  S.gh = { repo, token, api: S.gh?.api || S.ghTestApi }; S.dav = null;
+  await saveMeta('gh', S.gh); await DB.del('meta', 'dav'); await DB.del('meta', 'ghcache');
   renderSettings(); renderSyncStatus();
   await syncNow(true);
   return true;
 }
+async function changePassphrase(p1, p2) {
+  if (!S.crypto || !S.gh) throw new Error('connecte d\'abord la synchro GitHub');
+  if (p1.length < 12) throw new Error('phrase de passe trop courte (12 caractères minimum)');
+  if (p1 !== p2) throw new Error('les deux phrases de passe ne sont pas identiques');
+  const cr = await Crypto.create(p1);
+  S.crypto = { key: cr.key, params: cr.params, oldKey: S.crypto.oldKey || S.crypto.key, oldSalt: S.crypto.oldSalt || S.crypto.params.salt };
+  await saveMeta('crypto', S.crypto);
+  for (const n of S.notes.values()) { n.sync = null; await DB.put('notes', n); } // tout sera réécrit avec la nouvelle clé
+  await DB.del('meta', 'ghcache');
+  await syncNow(true);
+  if (S.sync.state === 'err') throw new Error('rechiffrement interrompu (' + S.sync.msg + ') : relance une synchro, il reprendra');
+}
 async function disconnectGitHub() {
   if (!confirm('Déconnecter GitHub sur cet appareil ? Les notes restent dans l\'app et dans le dépôt. Le jeton est effacé de cet appareil.')) return;
-  S.gh = null; await DB.del('meta', 'gh'); await DB.del('meta', 'ghcache');
+  S.gh = null; S.crypto = null; await DB.del('meta', 'gh'); await DB.del('meta', 'ghcache'); await DB.del('meta', 'crypto');
   renderSettings(); renderSyncStatus();
 }
 async function checkPermission(ask) {
@@ -1071,9 +1229,13 @@ async function syncNow(interactive) {
   if (S.sync.running) { S.sync.again = true; return; }
   if (S.dir) await checkPermission(interactive);
   const stores = [];
-  if (S.gh) stores.push(() => new GitHubStore(S.gh));
+  const ring = () => ({ key: S.crypto.key, params: S.crypto.params, oldKey: S.crypto.oldKey, oldSalt: S.crypto.oldSalt });
+  if (S.gh) {
+    if (!S.crypto) { S.sync.state = 'err'; S.sync.msg = 'phrase de passe manquante : reconnecte GitHub dans les Réglages'; renderSyncStatus(); return; }
+    stores.push(() => new EncryptedStore(new GitHubStore(S.gh), ring()));
+  }
   if (S.dav) stores.push(() => new WebDavStore(S.dav));
-  if (S.dir && S.dirOk) stores.push(() => new FolderStore(S.dir));
+  if (S.dir && S.dirOk) stores.push(() => (S.crypto && S.settings.encryptFolder !== false) ? new EncryptedStore(new FolderStore(S.dir), ring()) : new FolderStore(S.dir));
   if (!stores.length) { renderSyncStatus(); return; }
   S.sync.running = true; renderSyncStatus();
   clearTimeout(dirtyTimer);
@@ -1089,6 +1251,7 @@ async function syncNow(interactive) {
     for (let i = 0; i < stores.length; i++) { const r = await run(stores[i]); if (i > 0) pulledLater += r.pulled + r.deleted; }
     if (pulledLater && stores.length > 1) await run(stores[0]); // repousse vers GitHub ce qui venait du dossier
     S.sync.last = Date.now(); S.sync.state = 'ok'; S.sync.msg = '';
+    if (S.crypto?.oldKey) { delete S.crypto.oldKey; delete S.crypto.oldSalt; await saveMeta('crypto', S.crypto); }
     await saveMeta('lastSync', S.sync.last);
     const parts = [];
     if (tot.pulled) parts.push(`${tot.pulled} reçue(s)`);
@@ -1242,7 +1405,7 @@ async function doSync(store, interactive) {
   const metaOut = { app: 'PersoNotes', version: 1, folderId, tombstones: tomb, labels: S.labels };
   const canon = m => JSON.stringify([m.folderId, Object.entries(m.tombstones || {}).sort(), [...(m.labels || [])].sort()]);
   const changedMeta = canon(meta) !== canon(metaOut);
-  if (changedMeta || pushed || deleted) await store.writeRoot('personotes.json', JSON.stringify({ ...metaOut, updated: new Date().toISOString() }, null, 2));
+  if (changedMeta || pushed || deleted || store.forceMeta) await store.writeRoot('personotes.json', JSON.stringify({ ...metaOut, updated: new Date().toISOString() }, null, 2));
   if (!(await store.hasRoot('LISEZMOI.txt'))) await store.writeRoot('LISEZMOI.txt', 'Notes synchronisées par PersoNotes.\r\nChaque note est un fichier Markdown dans "notes", les images sont dans "attachments".\r\nTu peux modifier un .md à la main : PersoNotes récupérera la modification à la prochaine synchro.\r\nNe modifie pas la ligne "id" en tête de fichier.\r\n');
   await store.commit(`Synchro PersoNotes (${pushed} écrite(s), ${deleted} supprimée(s)) depuis ${/Android/i.test(navigator.userAgent) ? 'Android' : 'PC'}`);
   for (const [n, v] of staged) {
@@ -1293,8 +1456,15 @@ function renderSettings() {
     gi.innerHTML = `Connecté à <b>kDrive</b>, dossier <b>${esc(S.dav.path)}</b> (${esc(S.dav.user)}). Dernière synchro : ${ago(S.sync.last)}${errTxt}`;
     gb.innerHTML = '<div class="row"><button class="btn primary" id="ghSyncBtn">Synchroniser maintenant</button><button class="btn ghost danger" id="davOff">Déconnecter</button></div>';
   } else if (S.gh) {
-    gi.innerHTML = `Connecté au dépôt GitHub <b>${esc(S.gh.repo)}</b>. Dernière synchro : ${ago(S.sync.last)}${errTxt}`;
-    gb.innerHTML = '<div class="row"><button class="btn primary" id="ghSyncBtn">Synchroniser maintenant</button><button class="btn ghost danger" id="ghOff">Déconnecter</button></div>';
+    gi.innerHTML = `Connecté au dépôt GitHub <b>${esc(S.gh.repo)}</b>, notes <b>chiffrées</b> avant l'envoi (AES-256). Dernière synchro : ${ago(S.sync.last)}${errTxt}`;
+    gb.innerHTML = `<div class="row"><button class="btn primary" id="ghSyncBtn">Synchroniser maintenant</button><button class="btn" id="passChangeBtn">Changer la phrase de passe</button><button class="btn ghost danger" id="ghOff">Déconnecter</button></div>
+      <form id="passForm" class="stack" style="margin-top:10px" hidden>
+        <input class="input" id="newPass1" type="password" placeholder="Nouvelle phrase de passe" autocomplete="new-password">
+        <div class="muted small" id="newPassMeter"></div>
+        <input class="input" id="newPass2" type="password" placeholder="Confirme la nouvelle phrase" autocomplete="new-password">
+        <p class="muted small" style="margin:0">Toutes tes notes seront rechiffrées. Sur tes autres appareils, il faudra ensuite te reconnecter avec la nouvelle phrase.</p>
+        <div class="row"><button class="btn primary" id="passGo">Rechiffrer avec la nouvelle phrase</button></div>
+        <div class="report" id="passReport" hidden></div></form>`;
   } else {
     const mode = S.relayTab || 'gh';
     gi.innerHTML = 'Le téléphone et le PC se retrouvent dans un dossier en ligne. À configurer une fois sur chaque appareil.';
@@ -1307,8 +1477,12 @@ function renderSettings() {
         <p class="muted small" style="margin:0">L'identifiant est le nombre après <code>/drive/</code> dans l'adresse de kDrive web. Le mot de passe d'application se crée dans le Manager Infomaniak (<a href="https://faq.infomaniak.com/2855" target="_blank" rel="noopener">guide</a>) : n'utilise pas ton mot de passe principal.</p>
         <div class="row"><button class="btn primary" id="davConnect">Connecter</button></div>
         <div class="report" id="davReport" hidden></div></form>` : `
-      <form id="ghForm" class="stack"><p class="muted small" style="margin:0">Un dépôt GitHub <b>privé</b> (ex. Gepamal/PersoNotes-data) et un jeton "fine-grained" limité à ce dépôt, avec le droit Contents : Read and write.</p><input class="input" id="ghRepo" placeholder="pseudo/depot, ex. Gepamal/PersoNotes-data" autocomplete="off" autocapitalize="off" spellcheck="false" value="Gepamal/PersoNotes-data">
+      <form id="ghForm" class="stack"><p class="muted small" style="margin:0">Un dépôt GitHub <b>privé</b> (ex. Gepamal/PersoNotes-data) et un jeton "fine-grained" limité à ce dépôt, avec le droit Contents : Read and write. Crée le jeton depuis l'appareil où tu le colles.</p><input class="input" id="ghRepo" placeholder="pseudo/depot, ex. Gepamal/PersoNotes-data" autocomplete="off" autocapitalize="off" spellcheck="false" value="Gepamal/PersoNotes-data">
         <input class="input" id="ghToken" type="password" placeholder="Jeton (github_pat_…)" autocomplete="off">
+        <input class="input" id="ghPass" type="password" placeholder="Phrase de passe de chiffrement" autocomplete="new-password">
+        <div class="muted small" id="ghPassMeter"></div>
+        <input class="input" id="ghPass2" type="password" placeholder="Confirme la phrase (1re fois)" autocomplete="new-password">
+        <p class="muted small" style="margin:0">Tes notes sont chiffrées sur l'appareil avant l'envoi : GitHub ne voit que des données illisibles. La phrase de passe ne quitte jamais cet appareil. <b>Si tu la perds, la copie GitHub est irrécupérable</b> : range-la dans un gestionnaire de mots de passe. Idéal : 5 ou 6 mots au hasard.</p>
         <div class="row"><button class="btn primary" id="ghConnect">Connecter</button><a class="btn ghost" href="https://github.com/settings/personal-access-tokens/new" target="_blank" rel="noopener">Créer un jeton</a></div>
         <div class="report" id="ghReport" hidden></div></form>`);
   }
@@ -1320,12 +1494,19 @@ function renderSettings() {
     info.innerHTML = 'Pas disponible sur ce navigateur (Android, Firefox, Safari). Sur PC, ouvre PersoNotes dans <b>Chrome ou Edge</b> pour recopier tes notes dans <code>D:\\SkyDrive\\Perso\\PersoNotes</code>.';
     btns.innerHTML = '';
   } else if (!S.dir) {
-    info.innerHTML = 'Seulement si tu n\'utilises pas kDrive ci-dessus : recopie tes notes dans un dossier du PC (un .md par note). Avec kDrive, c\'est ton appli kDrive de bureau qui les redescend dans <code>D:\\SkyDrive</code>.';
+    info.innerHTML = 'Sur PC (Chrome ou Edge) : recopie tes notes dans un dossier, par ex. <code>D:\\SkyDrive\\Perso\\1-Apps\\PersoNotes</code>. Tes outils habituels (kDrive, MEGA, SFTP) se chargent ensuite de la réplication.';
     btns.innerHTML = '<button class="btn primary" id="pickDir">Choisir le dossier</button>';
   } else {
     info.innerHTML = `Dossier connecté : <b>${esc(S.dir.name)}</b>${S.dirOk ? '' : ' (autorisation à renouveler)'}`;
     btns.innerHTML = `<button class="btn primary" id="syncNowBtn">${S.dirOk ? 'Synchroniser maintenant' : 'Autoriser et synchroniser'}</button><button class="btn" id="pickDir">Changer de dossier</button><button class="btn ghost danger" id="unpickDir">Déconnecter</button>`;
   }
+  if (FS_OK && !(S.dav && !S.dir)) {
+    const encOn = S.crypto && S.settings.encryptFolder !== false;
+    const wrap = $('#encFolderWrap') || (() => { const d = document.createElement('div'); d.id = 'encFolderWrap'; btns.after(d); return d; })();
+    wrap.innerHTML = S.crypto
+      ? `<label class="check"><input type="checkbox" id="encFolder" ${encOn ? 'checked' : ''}> Chiffrer aussi cette copie (recommandé : sinon elle part en clair vers kDrive, MEGA et ton SFTP)</label>`
+      : '<p class="muted small" style="margin:10px 0 0">Copie en clair (fichiers .md lisibles). Connecte GitHub avec une phrase de passe pour pouvoir la chiffrer.</p>';
+  } else { const w = $('#encFolderWrap'); if (w) w.innerHTML = ''; }
   $('#autoSync').checked = S.settings.autoSync;
   applyTheme();
   $('#aboutLine').textContent = `PersoNotes ${APP_VERSION} · ${S.notes.size} note(s) · stockées sur cet appareil${S.gh ? ', dans ton dépôt privé' : ''}${S.dav ? ', sur ton kDrive' : ''}${S.dir ? ', dans ton dossier' : ''}.`;
@@ -1387,6 +1568,7 @@ function wire() {
     if (e.target.id === 'syncNowBtn' || e.target.id === 'ghSyncBtn') syncNow(true).then(renderSettings);
     if (e.target.id === 'ghOff') disconnectGitHub();
     if (e.target.id === 'davOff') disconnectDav();
+    if (e.target.id === 'passChangeBtn') { const f = $('#passForm'); f.hidden = !f.hidden; if (!f.hidden) $('#newPass1').focus(); }
     const rl = e.target.closest('[data-relay]'); if (rl) { S.relayTab = rl.dataset.relay; renderSettings(); }
     const th = e.target.closest('[data-theme]');
     if (th) { S.settings.theme = th.dataset.theme; applyTheme(); saveSettings(); }
@@ -1401,13 +1583,34 @@ function wire() {
       finally { btn.disabled = false; }
       return;
     }
+    if (e.target.id === 'passForm') {
+      e.preventDefault();
+      const rep = $('#passReport'), btn = $('#passGo');
+      rep.hidden = false; rep.className = 'report'; rep.textContent = 'Calcul de la nouvelle clé et rechiffrement de toutes les notes…'; btn.disabled = true;
+      try { await changePassphrase($('#newPass1').value, $('#newPass2').value); renderSettings(); snack('Phrase de passe changée : tout est rechiffré'); }
+      catch (err) { rep.className = 'report err'; rep.textContent = 'Impossible : ' + err.message; }
+      finally { btn.disabled = false; }
+      return;
+    }
     if (e.target.id !== 'ghForm') return;
     e.preventDefault();
     const rep = $('#ghReport'), btn = $('#ghConnect');
-    rep.hidden = false; rep.className = 'report'; rep.textContent = 'Vérification de l\'accès…'; btn.disabled = true;
-    try { if (!(await connectGitHub($('#ghRepo').value, $('#ghToken').value))) { rep.hidden = true; } }
+    rep.hidden = false; rep.className = 'report'; rep.textContent = 'Vérification de l\'accès et calcul de la clé…'; btn.disabled = true;
+    try { if (!(await connectGitHub($('#ghRepo').value, $('#ghToken').value, $('#ghPass').value, $('#ghPass2').value))) { rep.hidden = true; } }
     catch (err) { rep.className = 'report err'; rep.textContent = 'Connexion impossible : ' + (err instanceof TypeError ? 'pas de réseau' : err.message); }
     finally { btn.disabled = false; }
+  });
+  $('#settingsOverlay').addEventListener('input', e => {
+    const meter = { ghPass: '#ghPassMeter', newPass1: '#newPassMeter' }[e.target.id];
+    if (!meter) return;
+    const st = Crypto.strength(e.target.value);
+    $(meter).innerHTML = st.label ? `Solidité : <b style="color:${st.label === 'forte' ? '#3fa66b' : st.label === 'correcte' ? 'var(--accent)' : '#c03b3b'}">${st.label}</b> (~${st.bits} bits)` : '';
+  });
+  $('#settingsOverlay').addEventListener('change', async e => {
+    if (e.target.id !== 'encFolder') return;
+    if (!e.target.checked && !confirm('Désactiver le chiffrement de la copie dossier ? Les nouvelles copies seront en clair. Si le dossier contient déjà une copie chiffrée, choisis plutôt un autre dossier vide.')) { e.target.checked = true; return; }
+    S.settings.encryptFolder = e.target.checked; await saveSettings();
+    syncNow(true);
   });
   $('#autoSync').onchange = e => { S.settings.autoSync = e.target.checked; saveSettings(); };
   $('#importZipBtn').onclick = () => { $('#zipInput').value = ''; $('#zipInput').click(); };
@@ -1479,7 +1682,7 @@ async function handleShareTarget() {
 
 async function init() {
   await DB.open();
-  const [notes, labels, tombs, settings, dir, last, gh, dav] = await Promise.all([DB.all('notes'), DB.get('meta', 'labels'), DB.get('meta', 'tombstones'), DB.get('meta', 'settings'), DB.get('meta', 'dir'), DB.get('meta', 'lastSync'), DB.get('meta', 'gh'), DB.get('meta', 'dav')]);
+  const [notes, labels, tombs, settings, dir, last, gh, dav, cr] = await Promise.all([DB.all('notes'), DB.get('meta', 'labels'), DB.get('meta', 'tombstones'), DB.get('meta', 'settings'), DB.get('meta', 'dir'), DB.get('meta', 'lastSync'), DB.get('meta', 'gh'), DB.get('meta', 'dav'), DB.get('meta', 'crypto')]);
   notes.forEach(n => S.notes.set(n.id, n));
   S.labels = labels || [];
   S.tombstones = tombs || {};
@@ -1487,6 +1690,7 @@ async function init() {
   S.sync.last = last || 0;
   S.gh = gh || null;
   S.dav = dav || null;
+  S.crypto = cr || null;
   if (gh || dav) S.sync.state = 'ok';
   if (dir) { S.dir = dir; S.sync.state = 'ok'; try { S.dirOk = (await dir.queryPermission({ mode: 'readwrite' })) === 'granted'; } catch { S.dirOk = false; } }
   document.body.classList.toggle('list-view', S.settings.layout === 'list');

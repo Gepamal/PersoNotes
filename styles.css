@@ -271,3 +271,4 @@ mark { background: color-mix(in srgb, var(--accent) 45%, transparent); color: in
 .stack { display: flex; flex-direction: column; gap: 8px; }
 .stack .input { flex: none; width: 100%; }
 .muted a { color: var(--accent); }
+a.btn { text-decoration: none; color: var(--accent); }

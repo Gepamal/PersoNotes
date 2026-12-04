@@ -16,15 +16,27 @@ Appli : https://gepamal.github.io/PersoNotes/
 
 - L'appli est un site statique (ce dépôt-ci, public). Pas de serveur, pas de base de données.
 - Chaque appareil garde ses notes dans le navigateur (IndexedDB) : tout marche hors ligne.
-- La synchro écrit un fichier Markdown par note dans le dépôt **privé** `PersoNotes-data` (`notes/`, images dans `attachments/`).
+- La synchro écrit un fichier chiffré par note dans le dépôt **privé** `PersoNotes-data` (`notes/`, images dans `attachments/`).
 - Elle se déclenche toute seule : à l'ouverture, au retour dans l'appli, quelques secondes après chaque modif, et à la fermeture. Le bouton ⟳ la force.
 
-## Confidentialité
+## Confidentialité et chiffrement
 
-- Ce dépôt-ci est public parce que GitHub Pages l'exige sur un compte gratuit, mais il ne contient **que le code**. N'y mets jamais un export `.json` de tes notes.
-- Tes notes sont dans `PersoNotes-data`, qui doit rester **privé**. L'appli te prévient si tu le connectes alors qu'il est public.
-- Le jeton est stocké dans le navigateur de chaque appareil et n'ouvre **que** ce dépôt. Crée un jeton par appareil : tu pourras en révoquer un (perte du téléphone) sans toucher à l'autre.
-- Un dépôt privé reste hébergé par GitHub (Microsoft, États-Unis) et n'est pas chiffré de bout en bout. N'y mets pas de données vraiment sensibles.
+Tes notes sont **chiffrées sur ton téléphone ou ton PC avant d'être envoyées**. GitHub ne reçoit que des fichiers illisibles.
+
+- **Phrase de passe** : tu la choisis à la première connexion, puis tu la tapes une fois sur chaque appareil. Elle ne quitte jamais l'appareil.
+- **Clé** : dérivée de la phrase par PBKDF2-SHA256 (600 000 itérations, sel aléatoire). Elle est rangée dans le navigateur sous une forme non exportable.
+- **Chiffrement** : AES-256-GCM, avec le moteur cryptographique intégré au navigateur (WebCrypto). Le texte, les images, les libellés et la liste des suppressions sont chiffrés. Les noms de fichiers sont anonymisés (`notes/n1ub9hiksa97.pne`), donc aucun titre n'apparaît.
+- **Intégrité** : un fichier modifié par un tiers est détecté, et la synchro s'arrête au lieu d'afficher une note falsifiée.
+- **Changer de phrase** : ⚙️ > Changer la phrase de passe. Tout est rechiffré, puis tu te reconnectes sur les autres appareils avec la nouvelle phrase.
+
+**Ce qu'il faut savoir :**
+- **Phrase perdue = copie GitHub irrécupérable.** Tes notes restent sur tes appareils et dans la copie dossier, mais range la phrase dans un gestionnaire de mots de passe.
+- **Une phrase faible se casse** : quelqu'un qui récupère le dépôt peut tester des phrases sans limite. Choisis 5 ou 6 mots au hasard (l'appli affiche la solidité).
+- **Sur tes appareils, les notes sont en clair** : un téléphone déverrouillé volé ou un logiciel espion peut les lire.
+- **Le code de l'appli est servi par ce dépôt** : active la double authentification sur ton compte GitHub, pour que personne ne puisse le modifier à ta place.
+- **Métadonnées visibles** : nombre de notes, tailles, heures de synchro. Le contenu, non.
+- **Copie dossier sur PC** : elle est chiffrée par défaut (case "Chiffrer aussi cette copie"). Décoche-la si tu préfères des `.md` lisibles, mais ils partiront alors en clair vers kDrive, MEGA et ton SFTP. Une copie chiffrée ne se modifie pas à la main.
+- Ce dépôt-ci est public (GitHub Pages l'exige sur un compte gratuit) mais ne contient que du code. N'y mets jamais un export `.json` de tes notes : l'export, lui, est **en clair**.
 
 ## Installation
 
@@ -43,7 +55,7 @@ Fais-le **directement sur l'appareil concerné** (le navigateur du téléphone p
 ### 3. Sur le Pixel
 1. Ouvre https://gepamal.github.io/PersoNotes/ dans **un seul** navigateur (Chrome conseillé) : chaque navigateur garde ses propres notes.
 2. Menu ⋮ > **Ajouter à l'écran d'accueil** > Installer.
-3. ⚙️ > Synchro téléphone ↔ PC > onglet **GitHub privé** : dépôt `Gepamal/PersoNotes-data`, colle le jeton > Connecter.
+3. ⚙️ > Synchro téléphone ↔ PC > onglet **GitHub privé** : dépôt `Gepamal/PersoNotes-data`, colle le jeton, tape ta phrase de passe (deux fois sur le premier appareil) > Connecter.
 
 Bonus : PersoNotes apparaît dans le menu **Partager** d'Android. Partager un lien ou un texte depuis une autre appli crée une note.
 
@@ -54,8 +66,8 @@ Repris : titre, texte, listes, couleur, épingle, archive, corbeille, libellés,
 
 ### 5. Sur le PC
 1. Ouvre l'appli dans **Chrome ou Edge** (Brave désactive l'accès aux dossiers, nécessaire à l'étape 3), puis l'icône "Installer" de la barre d'adresse.
-2. Connecte GitHub privé avec un jeton créé pour le PC.
-3. Optionnel : ⚙️ > Copie dans un dossier > Choisir le dossier > `D:\SkyDrive\Perso\1-Apps\PersoNotes`. L'appli y recopie un `.md` par note, et kDrive/MEGA/SFTP s'occupent du reste. Le dossier est mis à jour chaque fois que l'appli tourne sur le PC.
+2. Connecte GitHub privé avec un jeton créé pour le PC et ta phrase de passe.
+3. Optionnel : ⚙️ > Copie dans un dossier > Choisir le dossier > `D:\SkyDrive\Perso\1-Apps\PersoNotes`. L'appli y recopie tes notes (chiffrées par défaut, voir plus haut), et kDrive/MEGA/SFTP s'occupent du reste. Le dossier est mis à jour chaque fois que l'appli tourne sur le PC. Le dossier contient encore une vieille copie du code de l'appli : tu peux la supprimer, elle ne sert pas.
 
 ## Bon à savoir
 - **Conflits** : si une note a été modifiée sur les deux appareils entre deux synchros, la plus récente gagne et l'autre est conservée en copie "(conflit)".
