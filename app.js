@@ -1,7 +1,7 @@
 /* PersoNotes : notes locales (IndexedDB) + import Google Keep + synchro dépôt GitHub privé et/ou dossier local. */
 'use strict';
 
-const APP_VERSION = '1.4.1';
+const APP_VERSION = '1.5.0';
 const TRASH_DAYS = 30;
 const COLORS = ['default', 'red', 'orange', 'yellow', 'green', 'teal', 'blue', 'darkblue', 'purple', 'pink', 'brown', 'gray'];
 const COLOR_NAMES = { default: 'Par défaut', red: 'Corail', orange: 'Pêche', yellow: 'Sable', green: 'Menthe', teal: 'Sauge', blue: 'Brume', darkblue: 'Orage', purple: 'Crépuscule', pink: 'Fleur', brown: 'Argile', gray: 'Craie' };
@@ -79,7 +79,7 @@ const S = {
   notes: new Map(),
   labels: [],
   tombstones: {}, // id -> ms
-  settings: { theme: 'auto', layout: 'grid', autoSync: true },
+  settings: { theme: 'auto', layout: 'grid', autoSync: true, checkedBottom: true },
   view: { type: 'notes', label: null },
   query: '',
   dir: null,
@@ -136,6 +136,7 @@ function applyTheme() {
 mq.addEventListener('change', applyTheme);
 
 /* ---------- Rendu ---------- */
+const orderKey = n => (typeof n.order === 'number' ? n.order : n.created);
 function visibleNotes() {
   const q = norm(S.query.trim());
   const v = S.view;
@@ -148,7 +149,7 @@ function visibleNotes() {
     return !n.archived;
   });
   if (q) arr = arr.filter(n => norm([n.title, n.text, ...n.items.map(i => i.text), ...n.labels].join('\n')).includes(q));
-  return arr.sort((a, b) => b.updated - a.updated);
+  return arr.sort((a, b) => orderKey(b) - orderKey(a));
 }
 
 const ICONS = {
@@ -179,11 +180,15 @@ function cardHTML(n) {
   let body = '';
   if (n.title) body += `<h3 class="card-title">${highlight(esc(n.title), q)}</h3>`;
   if (n.kind === 'list') {
-    const open = n.items.filter(i => !i.checked), done = n.items.filter(i => i.checked);
-    const shown = open.slice(0, 10);
-    body += '<ul class="card-list">' + shown.map(i => `<li data-item="${i.id}"><span class="box" role="checkbox" aria-checked="false" tabindex="-1"></span><span>${highlight(esc(i.text), q)}</span></li>`).join('');
-    if (open.length > 10) body += `<li class="more">+ ${open.length - 10} élément(s)</li>`;
-    if (done.length) body += `<li class="more">+ ${done.length} élément(s) coché(s)</li>`;
+    const li = i => `<li data-item="${i.id}"${i.checked ? ' class="done"' : ''}><span class="box" role="checkbox" aria-checked="${i.checked}" tabindex="-1"></span><span>${highlight(esc(i.text), q)}</span></li>`;
+    let list, rest = 0;
+    if (S.settings.checkedBottom) {
+      const open = n.items.filter(i => !i.checked), done = n.items.filter(i => i.checked);
+      const o = open.slice(0, 10), d = done.slice(0, Math.max(0, 12 - o.length));
+      list = [...o, ...d]; rest = n.items.length - list.length;
+    } else { list = n.items.slice(0, 12); rest = n.items.length - list.length; }
+    body += '<ul class="card-list">' + list.map(li).join('');
+    if (rest > 0) body += `<li class="more">+ ${rest} élément(s)</li>`;
     body += '</ul>';
   } else if (n.text) {
     const short = n.text.length < 600 && n.text.split('\n').length < 14;
@@ -377,7 +382,7 @@ function labelPopover(anchor, n, after) {
 const Editor = {
   n: null, isNew: false, showDone: false,
   open(n, isNew = false, focus = 'body') {
-    this.n = n; this.isNew = isNew; this.showDone = false;
+    this.n = n; this.isNew = isNew; this.showDone = true;
     S.editing = n;
     $('#editorOverlay').hidden = false;
     document.body.style.overflow = 'hidden';
@@ -425,16 +430,18 @@ const Editor = {
     const n = this.n, box = $('.editor-list');
     if (!box) return;
     const ro = n.trashed ? 'readonly' : '';
-    const row = i => `<div class="li-row${i.checked ? ' done' : ''}" data-id="${i.id}" ${ro ? '' : 'draggable="false"'}>
-      <span class="handle" ${i.checked || ro ? 'style="visibility:hidden"' : ''}>${ICONS.drag}</span>
+    const row = i => `<div class="li-row${i.checked ? ' done' : ''}" data-id="${i.id}">
+      <span class="handle" ${ro ? 'style="visibility:hidden"' : ''} title="Glisser pour déplacer">${ICONS.drag}</span>
       <input type="checkbox" ${i.checked ? 'checked' : ''} ${ro ? 'disabled' : ''} aria-label="Cocher">
       <textarea class="li-text" rows="1" ${ro}>${esc(i.text)}</textarea>
       ${ro ? '' : `<button class="icon-btn sm li-del" title="Supprimer l'élément">${ICONS.x}</button>`}
     </div>`;
-    const open = n.items.filter(i => !i.checked), done = n.items.filter(i => i.checked);
-    box.innerHTML = open.map(row).join('')
-      + (ro ? '' : `<div class="li-add">${ICONS.plus}<span>Élément de liste</span></div>`)
-      + (done.length ? `<div class="done-sep"></div><button class="done-toggle${this.showDone ? ' open' : ''}">${ICONS.chev}${done.length} élément(s) coché(s)</button>${this.showDone ? done.map(row).join('') : ''}` : '');
+    const add = ro ? '' : `<div class="li-add">${ICONS.plus}<span>Élément de liste</span></div>`;
+    if (S.settings.checkedBottom) {
+      const open = n.items.filter(i => !i.checked), done = n.items.filter(i => i.checked);
+      box.innerHTML = open.map(row).join('') + add
+        + (done.length ? `<div class="done-sep"></div><button class="done-toggle${this.showDone ? ' open' : ''}">${ICONS.chev}${done.length} élément(s) coché(s)</button><div class="done-group">${this.showDone ? done.map(row).join('') : ''}</div>` : '');
+    } else box.innerHTML = n.items.map(row).join('') + add;
     $$('textarea', box).forEach(autoGrow);
     if (focusId) {
       const t = $(`.li-row[data-id="${focusId}"] .li-text`, box);
@@ -577,29 +584,38 @@ function wireEditor() {
         });
     }
   });
-  // Glisser-déposer des éléments de liste (poignée)
+  // Glisser-déposer des éléments de liste (poignée, souris ou doigt)
   let drag = null;
   ed.addEventListener('pointerdown', e => {
-    const h = e.target.closest('.handle'); if (!h) return;
+    const h = e.target.closest('.handle'); if (!h || !Editor.n || Editor.n.trashed) return;
     const row = h.closest('.li-row'); drag = row; row.classList.add('dragging');
     h.setPointerCapture(e.pointerId); e.preventDefault();
   });
   ed.addEventListener('pointermove', e => {
     if (!drag) return;
-    const rows = $$('.li-row:not(.done)').filter(r => r !== drag);
-    const after = rows.find(r => { const b = r.getBoundingClientRect(); return e.clientY < b.top + b.height / 2; });
     const list = $('.editor-list');
-    if (after) list.insertBefore(drag, after); else list.insertBefore(drag, $('.li-add', list));
+    const bottomMode = S.settings.checkedBottom;
+    const inDone = bottomMode && drag.classList.contains('done');
+    const group = inDone ? $('.done-group', list) : list;
+    const rows = $$('.li-row', group).filter(r => r !== drag && (!bottomMode || r.classList.contains('done') === inDone));
+    const after = rows.find(r => { const b = r.getBoundingClientRect(); return e.clientY < b.top + b.height / 2; });
+    if (after) group.insertBefore(drag, after);
+    else if (inDone) group.append(drag);
+    else list.insertBefore(drag, $('.li-add', list) || null);
+    const sc = $('.editor-scroll'), b = sc.getBoundingClientRect(); // défilement automatique près des bords
+    if (e.clientY < b.top + 50) sc.scrollTop -= 14; else if (e.clientY > b.bottom - 50) sc.scrollTop += 14;
   });
-  ed.addEventListener('pointerup', () => {
+  const endDrag = () => {
     if (!drag) return;
     drag.classList.remove('dragging');
     const n = Editor.n;
-    const order = $$('.li-row:not(.done)').map(r => r.dataset.id);
-    const done = n.items.filter(i => i.checked);
-    n.items = [...order.map(id => n.items.find(i => i.id === id)), ...done];
+    const ids = $$('.editor-list .li-row').map(r => r.dataset.id);
+    const seen = new Set(ids);
+    n.items = [...ids.map(id => n.items.find(i => i.id === id)), ...n.items.filter(i => !seen.has(i.id))];
     drag = null; Editor.save();
-  });
+  };
+  ed.addEventListener('pointerup', endDrag);
+  ed.addEventListener('pointercancel', endDrag);
   $('#editorOverlay').addEventListener('pointerdown', e => { if (e.target.id === 'editorOverlay') Editor.close(); });
   window.addEventListener('popstate', () => { if (S.editing) Editor.close(); });
 }
@@ -753,6 +769,7 @@ const MD = {
       labels: n.labels, images: n.images, created: new Date(n.created).toISOString(), updated: new Date(n.updated).toISOString(),
     };
     if (n.trashed) fm.trashedAt = new Date(n.trashedAt).toISOString();
+    if (typeof n.order === 'number') fm.order = n.order;
     const head = Object.entries(fm).map(([k, v]) => `${k}: ${JSON.stringify(v)}`).join('\n');
     const body = n.kind === 'list' ? n.items.map(i => `- [${i.checked ? 'x' : ' '}] ${i.text.replace(/\n/g, ' ')}`).join('\n') : n.text;
     return `---\n${head}\n---\n\n${body}\n`;
@@ -777,6 +794,7 @@ const MD = {
       title: fm.title ?? (m ? '' : fileName.replace(/\.(md|txt)$/i, '')),
       color: COLORS.includes(fm.color) ? fm.color : 'default',
       pinned: !!fm.pinned, archived: !!fm.archived, trashed: !!fm.trashed, trashedAt: ts(fm.trashedAt) || (fm.trashed ? Date.now() : 0),
+      ...(typeof fm.order === 'number' ? { order: fm.order } : {}),
       labels: Array.isArray(fm.labels) ? fm.labels.map(String) : [],
       images: Array.isArray(fm.images) ? fm.images.map(String) : [],
       created: ts(fm.created) || lastModified, updated: ts(fm.updated) || lastModified,
@@ -1508,6 +1526,7 @@ function renderSettings() {
       : '<p class="muted small" style="margin:10px 0 0">Copie en clair (fichiers .md lisibles). Connecte GitHub avec une phrase de passe pour pouvoir la chiffrer.</p>';
   } else { const w = $('#encFolderWrap'); if (w) w.innerHTML = ''; }
   $('#autoSync').checked = S.settings.autoSync;
+  $('#checkedBottom').checked = S.settings.checkedBottom !== false;
   applyTheme();
   $('#aboutLine').textContent = `PersoNotes ${APP_VERSION} · ${S.notes.size} note(s) · stockées sur cet appareil${S.gh ? ', dans ton dépôt privé' : ''}${S.dav ? ', sur ton kDrive' : ''}${S.dir ? ', dans ton dossier' : ''}.`;
   addEyes($('#settingsOverlay'));
@@ -1568,7 +1587,7 @@ function wire() {
       return act(n, btn.dataset.act);
     }
     const box = e.target.closest('.card-list .box');
-    if (box && !n.trashed) { const it = n.items.find(i => i.id === box.closest('li').dataset.item); it.checked = true; await update(n, {}); return render(); }
+    if (box && !n.trashed) { const it = n.items.find(i => i.id === box.closest('li').dataset.item); it.checked = !it.checked; await update(n, {}); return render(); }
     Editor.open(n);
   });
   $('#main').addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.classList.contains('card')) Editor.open(S.notes.get(e.target.dataset.id)); });
@@ -1627,6 +1646,7 @@ function wire() {
     syncNow(true);
   });
   $('#autoSync').onchange = e => { S.settings.autoSync = e.target.checked; saveSettings(); };
+  $('#checkedBottom').onchange = e => { S.settings.checkedBottom = e.target.checked; saveSettings(); render(); };
   $('#importZipBtn').onclick = () => { $('#zipInput').value = ''; $('#zipInput').click(); };
   $('#importFolderBtn').onclick = () => { $('#folderInput').value = ''; $('#folderInput').click(); };
   $('#zipInput').onchange = e => e.target.files[0] && runImport(r => Keep.fromZip(e.target.files[0], r));
@@ -1678,6 +1698,73 @@ function wire() {
   setInterval(renderSyncStatus, 60000);
 }
 
+
+/* ---------- Réordonner les notes (souris : glisser ; doigt : appui long puis glisser) ---------- */
+function wireCardDrag() {
+  const main = $('#main');
+  let st = null; // {card, id, x, y, pointerId, active, timer, touch}
+  let suppressClick = false;
+  const canDrag = () => !S.query && S.view.type !== 'trash' && !S.editing;
+  const start = () => {
+    st.active = true;
+    st.card.classList.add('dragging');
+    document.body.classList.add('card-dragging');
+    if (navigator.vibrate && st.touch) navigator.vibrate(15);
+    try { st.card.setPointerCapture(st.pointerId); } catch { }
+  };
+  main.addEventListener('pointerdown', e => {
+    if (e.button > 0 || !canDrag()) return;
+    const card = e.target.closest('.card');
+    if (!card || e.target.closest('button, a, .box, input, textarea')) return;
+    st = { card, id: card.dataset.id, x: e.clientX, y: e.clientY, pointerId: e.pointerId, active: false, touch: e.pointerType !== 'mouse' };
+    if (st.touch) st.timer = setTimeout(() => st && start(), 380);
+  });
+  main.addEventListener('pointermove', e => {
+    if (!st || e.pointerId !== st.pointerId) return;
+    const dx = e.clientX - st.x, dy = e.clientY - st.y, dist = Math.hypot(dx, dy);
+    if (!st.active) {
+      if (st.touch) { if (dist > 10) { clearTimeout(st.timer); st = null; } return; } // l'utilisateur fait défiler
+      if (dist > 6) start(); else return;
+    }
+    e.preventDefault();
+    const under = document.elementFromPoint(e.clientX, e.clientY)?.closest('.card');
+    if (under && under !== st.card && under.parentElement === st.card.parentElement) {
+      const r = under.getBoundingClientRect();
+      const before = e.clientY < r.top + r.height / 2;
+      under.parentElement.insertBefore(st.card, before ? under : under.nextSibling);
+    }
+    if (e.clientY < 70) window.scrollBy(0, -14); else if (e.clientY > innerHeight - 70) window.scrollBy(0, 14);
+  });
+  const finish = async e => {
+    if (!st) return;
+    clearTimeout(st.timer);
+    const s0 = st; st = null;
+    if (!s0.active) return;
+    s0.card.classList.remove('dragging');
+    document.body.classList.remove('card-dragging');
+    suppressClick = true; setTimeout(() => suppressClick = false, 50);
+    if (e.type === 'pointercancel') return render();
+    const cards = $$('.card', s0.card.parentElement);
+    const i = cards.indexOf(s0.card);
+    const key = c => orderKey(S.notes.get(c.dataset.id));
+    const prev = cards[i - 1], next = cards[i + 1];
+    let order;
+    if (prev && next) order = (key(prev) + key(next)) / 2;
+    else if (prev) order = key(prev) - 60000;
+    else if (next) order = key(next) + 60000;
+    else return;
+    const n = S.notes.get(s0.id);
+    if (order === orderKey(n)) return;
+    await update(n, { order });
+    render();
+  };
+  main.addEventListener('pointerup', finish);
+  main.addEventListener('pointercancel', finish);
+  main.addEventListener('click', e => { if (suppressClick) { e.stopPropagation(); e.preventDefault(); } }, true);
+  main.addEventListener('contextmenu', e => { if (st || e.target.closest('.card.dragging')) e.preventDefault(); });
+  document.addEventListener('touchmove', e => { if (st?.active) e.preventDefault(); }, { passive: false });
+}
+
 /* ---------- Démarrage ---------- */
 async function purgeTrash() {
   const lim = Date.now() - TRASH_DAYS * 864e5;
@@ -1709,7 +1796,7 @@ async function init() {
   if (dir) { S.dir = dir; S.sync.state = 'ok'; try { S.dirOk = (await dir.queryPermission({ mode: 'readwrite' })) === 'granted'; } catch { S.dirOk = false; } }
   document.body.classList.toggle('list-view', S.settings.layout === 'list');
   applyTheme();
-  wire(); wireEditor();
+  wire(); wireEditor(); wireCardDrag();
   await purgeTrash();
   render();
   await handleShareTarget();

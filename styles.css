@@ -169,7 +169,7 @@ mark { background: color-mix(in srgb, var(--accent) 45%, transparent); color: in
 .editor-list { padding: 4px 8px 8px 12px; }
 .li-row { display: flex; align-items: center; gap: 4px; border-radius: 8px; padding: 0 4px; }
 .li-row:hover { background: color-mix(in srgb, var(--text) 5%, transparent); }
-.li-row .handle { cursor: grab; color: var(--muted); opacity: 0; width: 16px; display: grid; place-items: center; }
+.li-row .handle { cursor: grab; color: var(--muted); opacity: 0; width: 22px; align-self: stretch; display: grid; place-items: center; touch-action: none; }
 .li-row:hover .handle { opacity: .7; }
 .li-row .handle svg { width: 14px; height: 14px; }
 .li-row input[type="checkbox"] { width: 17px; height: 17px; accent-color: var(--accent); cursor: pointer; flex: none; }
@@ -275,3 +275,12 @@ a.btn { text-decoration: none; color: var(--accent); }
 .pw-wrap { position: relative; display: flex; }
 .pw-wrap .input { flex: 1; padding-right: 44px; }
 .pw-eye { position: absolute; right: 2px; top: 50%; transform: translateY(-50%); }
+
+@media (hover: none) { .li-row .handle { opacity: .55; } }
+.li-row.done .li-text { color: var(--muted); text-decoration: line-through; }
+.done-group { display: contents; }
+.card { -webkit-touch-callout: none; }
+.card.dragging { opacity: .55; box-shadow: var(--shadow-lg); outline: 2px solid var(--accent); cursor: grabbing; }
+body.card-dragging { user-select: none; -webkit-user-select: none; cursor: grabbing; }
+body.card-dragging .card:not(.dragging) { transition: none; }
+@media (hover: none) { .card { user-select: none; -webkit-user-select: none; } }
