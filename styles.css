@@ -272,3 +272,6 @@ mark { background: color-mix(in srgb, var(--accent) 45%, transparent); color: in
 .stack .input { flex: none; width: 100%; }
 .muted a { color: var(--accent); }
 a.btn { text-decoration: none; color: var(--accent); }
+.pw-wrap { position: relative; display: flex; }
+.pw-wrap .input { flex: 1; padding-right: 44px; }
+.pw-eye { position: absolute; right: 2px; top: 50%; transform: translateY(-50%); }

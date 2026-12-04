@@ -1,7 +1,7 @@
 /* PersoNotes : notes locales (IndexedDB) + import Google Keep + synchro dépôt GitHub privé et/ou dossier local. */
 'use strict';
 
-const APP_VERSION = '1.4.0';
+const APP_VERSION = '1.4.1';
 const TRASH_DAYS = 30;
 const COLORS = ['default', 'red', 'orange', 'yellow', 'green', 'teal', 'blue', 'darkblue', 'purple', 'pink', 'brown', 'gray'];
 const COLOR_NAMES = { default: 'Par défaut', red: 'Corail', orange: 'Pêche', yellow: 'Sable', green: 'Menthe', teal: 'Sauge', blue: 'Brume', darkblue: 'Orage', purple: 'Crépuscule', pink: 'Fleur', brown: 'Argile', gray: 'Craie' };
@@ -833,7 +833,7 @@ class GitHubStore {
     const r = await fetch(this.api + path, { ...opts, cache: 'no-store', headers: { Accept: 'application/vnd.github+json', Authorization: 'Bearer ' + this.cfg.token, 'X-GitHub-Api-Version': '2022-11-28', ...(opts.body ? { 'Content-Type': 'application/json' } : {}) } });
     if (!r.ok) {
       let msg = ''; try { msg = (await r.json()).message; } catch { }
-      const e = new Error(r.status === 401 ? 'jeton GitHub refusé ou expiré' : r.status === 404 ? 'dépôt introuvable (nom ou droits du jeton)' : r.status === 403 ? 'accès refusé par GitHub (' + msg + ')' : `GitHub ${r.status} : ${msg}`);
+      const e = new Error(r.status === 401 ? 'jeton GitHub refusé ou expiré' : r.status === 404 ? 'dépôt introuvable (nom ou droits du jeton)' : r.status === 403 ? (/not accessible by personal access token/i.test(msg) ? 'le jeton n\'a pas le droit d\'écrire : sur GitHub, modifie le jeton (Edit) et règle la permission Contents sur Read and write' : 'accès refusé par GitHub (' + msg + ')') : `GitHub ${r.status} : ${msg}`);
       e.status = r.status; throw e;
     }
     return r.status === 204 ? null : r.json();
@@ -1510,6 +1510,20 @@ function renderSettings() {
   $('#autoSync').checked = S.settings.autoSync;
   applyTheme();
   $('#aboutLine').textContent = `PersoNotes ${APP_VERSION} · ${S.notes.size} note(s) · stockées sur cet appareil${S.gh ? ', dans ton dépôt privé' : ''}${S.dav ? ', sur ton kDrive' : ''}${S.dir ? ', dans ton dossier' : ''}.`;
+  addEyes($('#settingsOverlay'));
+}
+function addEyes(root) {
+  $$('input[type=password]', root).forEach(inp => {
+    if (inp.parentElement.classList.contains('pw-wrap')) return;
+    const w = document.createElement('div'); w.className = 'pw-wrap';
+    inp.replaceWith(w); w.append(inp);
+    const b = document.createElement('button'); b.type = 'button'; b.className = 'icon-btn sm pw-eye'; b.title = 'Afficher / masquer'; b.setAttribute('aria-label', 'Afficher ou masquer');
+    const eye = '<svg viewBox="0 0 24 24"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>';
+    const off = '<svg viewBox="0 0 24 24"><path d="M3 3l18 18M10.6 5.1A10.7 10.7 0 0 1 12 5c6.5 0 10 7 10 7a17 17 0 0 1-3.2 4.1M6.6 6.6A17 17 0 0 0 2 12s3.5 7 10 7a10 10 0 0 0 5.4-1.6M9.9 9.9a3 3 0 0 0 4.2 4.2"/></svg>';
+    b.innerHTML = eye;
+    b.onclick = () => { const show = inp.type === 'password'; inp.type = show ? 'text' : 'password'; b.innerHTML = show ? off : eye; inp.focus(); };
+    w.append(b);
+  });
 }
 function openSettings() { renderSettings(); $('#settingsOverlay').hidden = false; }
 async function saveSettings() { await saveMeta('settings', S.settings); }
@@ -1568,7 +1582,7 @@ function wire() {
     if (e.target.id === 'syncNowBtn' || e.target.id === 'ghSyncBtn') syncNow(true).then(renderSettings);
     if (e.target.id === 'ghOff') disconnectGitHub();
     if (e.target.id === 'davOff') disconnectDav();
-    if (e.target.id === 'passChangeBtn') { const f = $('#passForm'); f.hidden = !f.hidden; if (!f.hidden) $('#newPass1').focus(); }
+    if (e.target.id === 'passChangeBtn') { const f = $('#passForm'); f.hidden = !f.hidden; if (!f.hidden) { addEyes(f); $('#newPass1').focus(); } }
     const rl = e.target.closest('[data-relay]'); if (rl) { S.relayTab = rl.dataset.relay; renderSettings(); }
     const th = e.target.closest('[data-theme]');
     if (th) { S.settings.theme = th.dataset.theme; applyTheme(); saveSettings(); }
